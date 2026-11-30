@@ -919,7 +919,7 @@ function MatchCard({
         </div>
       </div>
       {match.presses.length > 0 && (
-          <div className="mt-1 grid grid-cols-4 gap-1 sm:mt-2.5 sm:grid-cols-6">
+          <div className="mt-1 grid grid-cols-2 gap-1 sm:mt-2.5 sm:grid-cols-6">
           {match.presses.map((p) => (
             <PressRow
               key={p.id}
@@ -1082,7 +1082,7 @@ function PressRow({
 
   return (
     <div className={`liquid-glass-chip rounded-lg sm:rounded-xl px-1.5 py-1 text-[8px] leading-tight transition-colors ${statusTone}`}>
-      <div className="flex items-center gap-1 font-semibold">
+      <div className="flex items-center gap-1 whitespace-nowrap font-semibold">
         <span className="text-[10px] font-bold uppercase text-[var(--color-gold)]">{isAloha ? "Aloha" : "Press"}</span>
         {!isAloha && (
           <span className="tabular text-[var(--color-muted)]" title={`${scopeName} · started hole ${press.startHole + 1}`}>
