@@ -49,20 +49,17 @@ export function matchStrokeCounts(match: StrokeMatch, players: Pick<Player, "id"
   return counts
 }
 
-// Spreads `total` strokes over the hardest eligible holes (by hole handicap). With `noPar3`, par 3s
-// are skipped and those strokes fall to the next-hardest par 4/5 instead.
+// Spreads `total` strokes over the hardest holes (by hole handicap). With `noPar3`, a stroke that
+// would land on a par 3 is forfeited rather than moved, so 13 strokes still only reach the 13th hole.
 export function allocateStrokes(total: number, courseHoles: Hole[], noPar3 = false): number[] {
   const perHole = Array(courseHoles.length).fill(0)
-  if (total <= 0) return perHole
-  let eligible = courseHoles.map((h, i) => ({ i, hcp: h.hcp, par: h.par }))
-  if (noPar3) {
-    const filtered = eligible.filter((h) => h.par !== 3)
-    if (filtered.length) eligible = filtered
-  }
-  eligible.sort((a, b) => a.hcp - b.hcp)
-  const base = Math.floor(total / eligible.length)
-  const extra = total % eligible.length
-  eligible.forEach((h, rank) => (perHole[h.i] = base + (rank < extra ? 1 : 0)))
+  if (total <= 0 || courseHoles.length === 0) return perHole
+  const ranked = courseHoles.map((h, i) => ({ i, hcp: h.hcp, par: h.par })).sort((a, b) => a.hcp - b.hcp)
+  const base = Math.floor(total / ranked.length)
+  const extra = total % ranked.length
+  ranked.forEach((h, rank) => {
+    perHole[h.i] = noPar3 && h.par === 3 ? 0 : base + (rank < extra ? 1 : 0)
+  })
   return perHole
 }
 

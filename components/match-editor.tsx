@@ -224,7 +224,7 @@ export function MatchEditor({
         />
         <span className="flex flex-col">
           <span className="font-medium">No strokes on par 3s</span>
-          <span className="text-xs text-[var(--color-muted)]">Strokes that would land on a par 3 move to the next-hardest hole.</span>
+          <span className="text-xs text-[var(--color-muted)]">Strokes that would land on a par 3 are dropped, not moved to another hole.</span>
         </span>
       </label>
 
