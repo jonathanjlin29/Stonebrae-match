@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-  import { Flag, Flame, TrendingUp, Swords, CheckCircle2, Lock, RefreshCw, Trash2, Copy, Link2, ArrowRight, HandCoins, ChevronDown, Bird, Pencil } from "lucide-react"
+  import { Flag, Flame, TrendingUp, Swords, CheckCircle2, Lock, RefreshCw, Trash2, Copy, Link2, ArrowRight, HandCoins, ChevronDown, Bird, Pencil, Check, X } from "lucide-react"
 import { deleteRound } from "@/app/actions/rounds"
 import { saveScoreOffline, addPressOffline, completeRoundOffline, updatePressAmountOffline } from "@/lib/offline-actions"
 import { cachePage, getQueuedMutations } from "@/lib/offline-store"
@@ -862,6 +862,12 @@ function MatchCard({
               <span className="hidden sm:inline">Straight up</span>
             </Badge>
           )}
+          {match.noPar3Strokes && !match.straightUp && (
+            <Badge className="px-1.5 text-[9px] sm:text-[10px]" title="No handicap strokes on par 3s">
+              <span className="sm:hidden">No P3</span>
+              <span className="hidden sm:inline">No par 3 strokes</span>
+            </Badge>
+          )}
           <Badge className="px-1.5 text-[9px] tabular sm:px-2.5 sm:text-xs">
             ${match.nineBet}/${backBetOf(match)}/${match.overallBet}
           </Badge>
@@ -903,6 +909,9 @@ function MatchCard({
               players={players}
               courseHoles={courseHoles}
               currentPlayerId={currentPlayerId}
+              onAmountSaved={(pressId, amount) =>
+                onSaved({ ...match, presses: match.presses.map((pr) => (pr.id === pressId ? { ...pr, amount } : pr)) })
+              }
             />
           ))}
         </div>
@@ -999,6 +1008,7 @@ function MatchCard({
           roundId={roundId}
           match={match}
           players={players}
+          courseHoles={courseHoles}
           onSaved={onSaved}
           onDeleted={onDeleted}
           onClose={() => onEditingChange(false)}
@@ -1016,6 +1026,7 @@ function PressRow({
   players,
   courseHoles,
   currentPlayerId,
+  onAmountSaved,
 }: {
   roundId: number
   press: Press
@@ -1024,7 +1035,9 @@ function PressRow({
   players: { id: number; name: string; lastName: string | null; nickname: string | null; handicap: number }[]
   courseHoles: Hole[]
   currentPlayerId: number | null
+  onAmountSaved: (pressId: string, amount: number) => void
 }) {
+  const [editingAmount, setEditingAmount] = useState(false)
   const end = pressEndHole(press.scope)
   const status = computeSegmentStatus(match, scores, players, press.startHole, end, courseHoles)
   const label = status.holes.length
@@ -1056,10 +1069,25 @@ function PressRow({
             {press.startHole + 1}
           </span>
         )}
-        <div className="ml-auto flex items-center">
-          <PressAmountEditor roundId={roundId} matchId={match.id} press={press} />
-        </div>
+        {!editingAmount && (
+          <button
+            onClick={() => setEditingAmount(true)}
+            aria-label={`Edit press amount, currently $${press.amount}`}
+            className="ml-auto text-[12px] font-bold tabular text-[var(--color-primary)] underline underline-offset-2"
+          >
+            ${press.amount}
+          </button>
+        )}
       </div>
+      {editingAmount && (
+        <PressAmountEditor
+          roundId={roundId}
+          matchId={match.id}
+          press={press}
+          onDone={() => setEditingAmount(false)}
+          onSaved={(amount) => onAmountSaved(press.id, amount)}
+        />
+      )}
       <div className="mt-0.5 flex items-center gap-1 text-[10px] font-normal tracking-tight">
         <span className="shrink-0">{label}</span>
         {status.frozen && <Lock className="h-2 w-2 shrink-0 text-[var(--color-gold)]" aria-label="Frozen" />}
@@ -1069,52 +1097,82 @@ function PressRow({
   )
 }
 
-function PressAmountEditor({ roundId, matchId, press }: { roundId: number; matchId: number; press: Press }) {
-  const [editing, setEditing] = useState(false)
+function PressAmountEditor({
+  roundId,
+  matchId,
+  press,
+  onDone,
+  onSaved,
+}: {
+  roundId: number
+  matchId: number
+  press: Press
+  onDone: () => void
+  onSaved: (amount: number) => void
+}) {
   const [amount, setAmount] = useState(String(press.amount))
-  const [, start] = useTransition()
+  const [error, setError] = useState(false)
+  const [pending, start] = useTransition()
 
-  function commit() {
+  function save() {
     const value = Math.round(Math.max(0, Number(amount) || 0))
-    setAmount(String(value))
-    setEditing(false)
-    if (value === press.amount) return
+    if (value === press.amount) return onDone()
+    setError(false)
     start(async () => {
-      await updatePressAmountOffline(roundId, matchId, press.id, value)
+      try {
+        await updatePressAmountOffline(roundId, matchId, press.id, value)
+        onSaved(value)
+        onDone()
+      } catch {
+        setError(true)
+      }
     })
   }
 
-  if (editing) {
-    return (
-      <span className="flex items-center gap-1 text-[10px] font-semibold tabular">
-        <span className="text-[var(--color-muted)]">$</span>
-        <input
-          type="number"
-          autoFocus
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commit()
-            if (e.key === "Escape") {
-              setAmount(String(press.amount))
-              setEditing(false)
-            }
-          }}
-          className="h-5 w-10 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-1.5 text-center outline-none focus:border-[var(--color-primary)]"
-        />
-      </span>
-    )
-  }
-
   return (
-    <button
-      onClick={() => setEditing(true)}
-      aria-label={`Edit press amount, currently $${press.amount}`}
-      className="text-[12px] font-bold tabular text-[var(--color-primary)] underline underline-offset-2"
+    <form
+      onSubmit={(e) => {
+        e.preventDefault()
+        save()
+      }}
+      className="mt-1 flex items-center gap-1 text-[10px] font-semibold tabular"
     >
-      ${press.amount}
-    </button>
+      <span className="text-[var(--color-muted)]">$</span>
+      <input
+        type="number"
+        inputMode="numeric"
+        min={0}
+        autoFocus
+        aria-label="New press amount"
+        aria-invalid={error}
+        value={amount}
+        onChange={(e) => setAmount(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") onDone()
+        }}
+        className={`h-6 min-w-0 flex-1 rounded-full border bg-[var(--color-surface-2)] px-1.5 text-center outline-none focus:border-[var(--color-primary)] ${
+          error ? "border-[var(--color-danger)]" : "border-[var(--color-border)]"
+        }`}
+      />
+      <button
+        type="submit"
+        disabled={pending}
+        aria-label="Save press amount"
+        title="Save"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-[var(--color-primary-foreground)] disabled:opacity-50"
+      >
+        <Check className="h-3.5 w-3.5" />
+      </button>
+      <button
+        type="button"
+        onClick={onDone}
+        aria-label="Cancel editing press amount"
+        title="Cancel"
+        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-border)]"
+      >
+        <X className="h-3.5 w-3.5" />
+      </button>
+    </form>
   )
 }
 

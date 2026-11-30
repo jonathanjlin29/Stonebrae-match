@@ -49,6 +49,8 @@ type MatchConfig = {
   backBet?: number
   overallBet: number
   straightUp?: boolean
+  noPar3Strokes?: boolean
+  strokeOverrides?: Record<number, number>
 }
 
 export async function createRoundOffline(input: {
@@ -91,6 +93,8 @@ export async function createRoundOffline(input: {
     backBet: m.backBet ?? m.nineBet,
     overallBet: m.overallBet,
     straightUp: Boolean(m.straightUp) || isStraightUpMatchup(m.teamA, m.teamB, input.roster),
+    noPar3Strokes: Boolean(m.noPar3Strokes),
+    strokeOverrides: m.strokeOverrides ?? {},
     presses: [],
     results: { front: null, back: null, overall: null, pressResults: {} },
     money: {},

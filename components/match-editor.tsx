@@ -1,10 +1,11 @@
 "use client"
 
 import { useState, useTransition } from "react"
-import { Plus, Trash2, X } from "lucide-react"
+import { Plus, RotateCcw, Trash2, X } from "lucide-react"
 import { createMatchOffline, deleteMatchOffline, updateMatchOffline } from "@/lib/offline-actions"
 import { isStraightUpMatchup } from "@/lib/match-rules"
-import { backBetOf, defaultPressAmount } from "@/lib/nassau"
+import { backBetOf, defaultMatchStrokes, defaultPressAmount, matchStrokeMap } from "@/lib/nassau"
+import { COURSE, type Hole } from "@/lib/course"
 import type { Match, Press } from "@/lib/types"
 import { shortLabel } from "@/lib/util"
 import { Button } from "./ui"
@@ -24,10 +25,12 @@ export function MatchEditor({
   onDeleted,
   onClose,
   mode = "edit",
+  courseHoles = COURSE.holes,
 }: {
   roundId: number
   match: Match
   players: EditorPlayer[]
+  courseHoles?: Hole[]
   onSaved: (match: Match) => void
   onDeleted?: (matchId: number) => void
   onClose: () => void
@@ -43,6 +46,10 @@ export function MatchEditor({
   const [backBet, setBackBet] = useState(String(backBetOf(match)))
   const [overallBet, setOverallBet] = useState(String(match.overallBet))
   const [straightUp, setStraightUp] = useState(match.straightUp)
+  const [noPar3Strokes, setNoPar3Strokes] = useState(Boolean(match.noPar3Strokes))
+  const [strokeInputs, setStrokeInputs] = useState<Record<number, string>>(() =>
+    Object.fromEntries(Object.entries(match.strokeOverrides ?? {}).map(([id, n]) => [id, String(n)])),
+  )
   const [presses, setPresses] = useState<Press[]>(() => match.presses.map((p) => ({ ...p })))
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -54,6 +61,20 @@ export function MatchEditor({
   const effectiveStraightUp = straightUp || forcedStraightUp
 
   const num = (v: string) => Math.max(0, Math.round(Number(v) || 0))
+
+  const matchIds = [...teamA, ...teamB]
+  const defaultStrokes = defaultMatchStrokes({ teamA, teamB }, players)
+  const strokeOverrides: Record<number, number> = {}
+  for (const id of matchIds) {
+    const raw = strokeInputs[id]
+    if (raw != null && raw.trim() !== "") strokeOverrides[id] = Math.min(54, num(raw))
+  }
+  const strokePreview = matchStrokeMap(
+    { teamA, teamB, straightUp: effectiveStraightUp, noPar3Strokes, strokeOverrides },
+    players,
+    courseHoles,
+  )
+  const hasOverrides = matchIds.some((id) => id in strokeOverrides)
 
   function updatePress(id: string, patch: Partial<Press>) {
     setPresses((prev) => prev.map((p) => (p.id === id ? { ...p, ...patch } : p)))
@@ -89,6 +110,8 @@ export function MatchEditor({
       backBet: num(backBet),
       overallBet: num(overallBet),
       straightUp: effectiveStraightUp,
+      noPar3Strokes,
+      strokeOverrides: effectiveStraightUp ? {} : strokeOverrides,
       presses: presses.map((p) => ({ ...p, amount: Math.max(0, Math.round(p.amount || 0)) })),
     }
     start(async () => {
@@ -198,6 +221,70 @@ export function MatchEditor({
           )}
         </span>
       </label>
+
+      <label className={`flex items-start gap-2 text-sm ${effectiveStraightUp ? "opacity-50" : ""}`}>
+        <input
+          type="checkbox"
+          checked={noPar3Strokes}
+          disabled={effectiveStraightUp}
+          onChange={(e) => setNoPar3Strokes(e.target.checked)}
+          className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]"
+        />
+        <span className="flex flex-col">
+          <span className="font-medium">No strokes on par 3s</span>
+          <span className="text-xs text-[var(--color-muted)]">Strokes that would land on a par 3 move to the next-hardest hole.</span>
+        </span>
+      </label>
+
+      {!effectiveStraightUp && matchIds.length > 1 && (
+        <fieldset className="flex flex-col gap-1.5">
+          <div className="mb-1.5 flex items-center justify-between">
+            <legend className="text-xs font-semibold uppercase tracking-wide text-[var(--color-muted)]">Strokes received</legend>
+            {hasOverrides && (
+              <button
+                type="button"
+                onClick={() => setStrokeInputs({})}
+                className="flex items-center gap-1 text-xs font-semibold text-[var(--color-muted)] hover:text-[var(--color-foreground)]"
+              >
+                <RotateCcw className="h-3 w-3" /> Use handicaps
+              </button>
+            )}
+          </div>
+          {matchIds.map((id) => {
+            const p = players.find((pl) => pl.id === id)
+            if (!p) return null
+            const holesWithStrokes = (strokePreview[id] ?? [])
+              .map((n, h) => (n > 0 ? `${courseHoles[h]?.hole ?? h + 1}${n > 1 ? `×${n}` : ""}` : null))
+              .filter(Boolean)
+            const overridden = id in strokeOverrides
+            return (
+              <div key={id} className="flex items-center justify-between gap-3 rounded-lg bg-[var(--color-surface-2)] px-2.5 py-2">
+                <div className="flex min-w-0 flex-col">
+                  <span className="truncate text-sm font-medium">
+                    {shortLabel(p)}{" "}
+                    <span className="text-xs font-normal text-[var(--color-muted)]">
+                      {overridden ? `custom · hcp gives ${defaultStrokes[id] ?? 0}` : "from handicap"}
+                    </span>
+                  </span>
+                  <span className="truncate text-xs text-[var(--color-muted)] tabular">
+                    {holesWithStrokes.length ? `Holes ${holesWithStrokes.join(", ")}` : "No strokes"}
+                  </span>
+                </div>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={54}
+                  aria-label={`Strokes for ${shortLabel(p)}`}
+                  value={strokeInputs[id] ?? String(defaultStrokes[id] ?? 0)}
+                  onChange={(e) => setStrokeInputs((prev) => ({ ...prev, [id]: e.target.value }))}
+                  className={`${inputCls} w-16 shrink-0 ${overridden ? "border-[var(--color-gold)]" : ""}`}
+                />
+              </div>
+            )
+          })}
+        </fieldset>
+      )}
 
       {!isCreate && (
       <fieldset className="flex flex-col gap-2">

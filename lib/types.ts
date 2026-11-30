@@ -40,6 +40,8 @@ export type Match = {
   backBet: number
   overallBet: number
   straightUp: boolean // no handicap strokes in this match
+  noPar3Strokes?: boolean // strokes skip par 3s and fall to the next-hardest hole
+  strokeOverrides?: Record<number, number> // playerId -> total strokes, replacing the handicap difference
   presses: Press[]
   results: MatchResults
   money: Record<string, number>
