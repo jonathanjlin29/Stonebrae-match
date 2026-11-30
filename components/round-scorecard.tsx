@@ -1090,15 +1090,14 @@ function PressRow({
             {press.startHole + 1}
           </span>
         )}
-        {!editingAmount && (
-          <button
-            onClick={() => setEditingAmount(true)}
-            aria-label={`Edit press amount, currently $${press.amount}`}
-            className="ml-auto text-[12px] font-bold tabular text-[var(--color-primary)] underline underline-offset-2"
-          >
-            ${press.amount}
-          </button>
-        )}
+        <button
+          onClick={() => setEditingAmount(true)}
+          aria-label={`Edit press amount, currently $${press.amount}`}
+          aria-haspopup="dialog"
+          className="ml-auto text-[12px] font-bold tabular text-[var(--color-primary)] underline underline-offset-2"
+        >
+          ${press.amount}
+        </button>
       </div>
       {editingAmount && (
         <PressAmountEditor
@@ -1150,50 +1149,102 @@ function PressAmountEditor({
     })
   }
 
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    inputRef.current?.select()
+    return () => {
+      if (dialog.open) dialog.close()
+    }
+  }, [])
+
+  const titleId = `press-amount-title-${press.id}`
+
   return (
-    <form
-      onSubmit={(e) => {
-        e.preventDefault()
-        save()
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={onDone}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onDone()
       }}
-      className="mt-1 flex items-center gap-1 text-[10px] font-semibold tabular"
+      className="m-auto w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-0 text-[var(--color-foreground)] backdrop:bg-[color-mix(in_srgb,var(--color-background)_75%,transparent)] backdrop:backdrop-blur-sm"
     >
-      <span className="text-[var(--color-muted)]">$</span>
-      <input
-        type="number"
-        inputMode="numeric"
-        min={0}
-        autoFocus
-        aria-label="New press amount"
-        aria-invalid={error}
-        value={amount}
-        onChange={(e) => setAmount(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === "Escape") onDone()
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
         }}
-        className={`h-6 min-w-0 flex-1 rounded-full border bg-[var(--color-surface-2)] px-1.5 text-center outline-none focus:border-[var(--color-primary)] ${
-          error ? "border-[var(--color-danger)]" : "border-[var(--color-border)]"
-        }`}
-      />
-      <button
-        type="submit"
-        disabled={pending}
-        aria-label="Save press amount"
-        title="Save"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--color-primary)] text-[var(--color-primary-foreground)] disabled:opacity-50"
+        className="flex flex-col gap-4 p-5 text-sm leading-relaxed"
       >
-        <Check className="h-3.5 w-3.5" />
-      </button>
-      <button
-        type="button"
-        onClick={onDone}
-        aria-label="Cancel editing press amount"
-        title="Cancel"
-        className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-border)]"
-      >
-        <X className="h-3.5 w-3.5" />
-      </button>
-    </form>
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col">
+            <h2 id={titleId} className="text-base font-semibold">
+              Edit press amount
+            </h2>
+            <p className="text-xs text-[var(--color-muted)]">Currently ${press.amount}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onDone}
+            aria-label="Close"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-border)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-muted)]">New amount</span>
+          <div
+            className={`flex h-14 items-center gap-2 rounded-xl border bg-[var(--color-surface-2)] px-4 focus-within:border-[var(--color-primary)] ${
+              error ? "border-[var(--color-danger)]" : "border-[var(--color-border)]"
+            }`}
+          >
+            <span className="text-2xl font-semibold text-[var(--color-muted)]">$</span>
+            <input
+              ref={inputRef}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              autoFocus
+              aria-invalid={error}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-2xl font-bold tabular outline-none"
+            />
+          </div>
+        </label>
+
+        {error && (
+          <p role="alert" className="text-xs text-[var(--color-danger)]">
+            {"Couldn't save. Try again."}
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onDone}
+            className="h-11 flex-1 rounded-full border border-[var(--color-border)] font-semibold text-[var(--color-foreground)] hover:bg-[var(--color-border)]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={pending}
+            className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--color-primary)] font-semibold text-[var(--color-primary-foreground)] disabled:opacity-50"
+          >
+            <Check className="h-4 w-4" />
+            {pending ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 
