@@ -1168,7 +1168,10 @@ function PressAmountEditor({
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
-      onClose={onDone}
+      onClose={() => {
+        // The close event is async; a dev-mode effect re-run may already have reopened the dialog.
+        if (!dialogRef.current?.open) onDone()
+      }}
       onClick={(e) => {
         if (e.target === e.currentTarget) onDone()
       }}
@@ -1586,6 +1589,8 @@ function mergeMatches(server: Match[], local: Match[], removed: RemovedLocally):
   const merged: Match[] = local.map((lm) => {
     const sm = server.find((m) => m.id === lm.id)
     if (!sm) return lm
+    // A local copy with repeated press ids is corrupt (React can't track those rows), so the server's list wins.
+    if (new Set(lm.presses.map((p) => p.id)).size !== lm.presses.length) return { ...lm, presses: sm.presses }
     const presses = lm.presses.map((lp) => {
       if (!lp.id.startsWith("local-")) return lp
       const saved = sm.presses.find((sp) => sp.scope === lp.scope && sp.startHole === lp.startHole)

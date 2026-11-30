@@ -84,7 +84,7 @@ export function MatchEditor({
     setPresses((prev) => [
       ...prev,
       {
-        id: `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+        id: `p${Date.now()}${crypto.randomUUID().slice(0, 8)}`,
         matchId: match.id,
         scope,
         startHole,

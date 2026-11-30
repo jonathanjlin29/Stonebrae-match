@@ -157,6 +157,10 @@ export async function saveScore(roundId: number, playerId: number, hole: number,
   return { ok: true }
 }
 
+function newPressId() {
+  return `p${Date.now()}${crypto.randomUUID().slice(0, 8)}`
+}
+
 export async function addPress(
   roundId: number,
   matchId: number,
@@ -168,7 +172,7 @@ export async function addPress(
   const rows = await sql`SELECT presses FROM matches WHERE id = ${matchId}`
   const presses = (rows[0]?.presses ?? []) as any[]
   presses.push({
-    id: `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+    id: newPressId(),
     matchId,
     scope,
     startHole,
@@ -224,10 +228,14 @@ export async function updateMatch(
   if ([...teamA, ...teamB].some((id) => !inRound.has(id))) return { ok: false, error: "Players must be in this round." }
 
   const type = teamA.length === 1 && teamB.length === 1 ? "singles" : "team"
+  const seenIds = new Set<string>()
   const presses = edit.presses.map((p) => {
     const [lo, hi] = p.scope === "front" ? [0, 8] : p.scope === "back" ? [9, 17] : [0, 17]
+    let id = String(p.id)
+    if (!id || seenIds.has(id)) id = newPressId()
+    seenIds.add(id)
     return {
-      id: String(p.id),
+      id,
       matchId,
       scope: p.scope,
       startHole: Math.min(hi, Math.max(lo, Math.round(Number(p.startHole) || lo))),
