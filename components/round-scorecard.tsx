@@ -15,6 +15,7 @@ import {
   birdieStreakEndingAt,
   relToPar,
   getStrokesGiven,
+  matchStrokeMap,
   backBetOf,
   defaultPressAmount,
   nextUnplayedHole,
@@ -142,6 +143,26 @@ export function RoundScorecard({
     }
     return t
   }, [matches, scores, players, courseHoles])
+
+  // Stroke dots follow each match's real allocation (overrides, straight up, no-par-3 shifting).
+  // A player in several matches gets a dot wherever any of their matches gives them a stroke.
+  const holeStrokes = useMemo(() => {
+    const out: Record<number, number[]> = {}
+    for (const m of matches) {
+      const map = matchStrokeMap(m, players, courseHoles)
+      for (const [id, perHole] of Object.entries(map)) {
+        const prev = out[Number(id)] ?? Array(18).fill(0)
+        out[Number(id)] = prev.map((v, i) => Math.max(v, perHole[i] ?? 0))
+      }
+    }
+    return out
+  }, [matches, players, courseHoles])
+
+  function strokesOn(playerId: number, handicap: number, holeIndex: number) {
+    const fromMatches = holeStrokes[playerId]
+    if (fromMatches) return fromMatches[holeIndex] ?? 0
+    return getStrokesGiven(handicap, lowestHandicap, courseHoles[holeIndex].hcp)
+  }
 
   function fireCelebration(c: Omit<Celebration, "key">) {
     if (celebrationTimer.current) clearTimeout(celebrationTimer.current)
@@ -494,7 +515,7 @@ export function RoundScorecard({
                     return (
                       <td key={h} className="px-1 py-1.5 text-center">
                         <div className="relative inline-flex items-center justify-center">
-                          {getStrokesGiven(p.handicap, lowestHandicap, courseHoles[h].hcp) > 0 ? (
+                          {strokesOn(p.id, p.handicap, h) > 0 ? (
                             <span
                               aria-label={`${shortLabel(p)} gets a stroke on hole ${courseHoles[h].hole}`}
                               title="Stroke received"
@@ -576,7 +597,7 @@ export function RoundScorecard({
                       className="flex items-center justify-center border-b border-[var(--color-border)] px-1 py-1"
                     >
                       <div className="relative inline-flex items-center justify-center">
-                        {getStrokesGiven(p.handicap, lowestHandicap, h.hcp) > 0 ? (
+                        {strokesOn(p.id, p.handicap, hIdx) > 0 ? (
                           <span
                             aria-label={`${shortLabel(p)} gets a stroke on hole ${h.hole}`}
                             title="Stroke received"
