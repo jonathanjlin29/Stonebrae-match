@@ -1432,7 +1432,7 @@ function HoleTimeline({
 }) {
   if (holes.length === 0) return null
   return (
-    <div className={`flex gap-px sm:flex-wrap sm:gap-1 ${className}`}>
+    <div className={`flex gap-0.5 sm:flex-wrap sm:gap-1 ${className}`}>
       {holes.map(({ hole, holeWinner }) => {
         const outcome =
           holeWinner === "halved" ? "push" : (holeWinner === "A" ? 1 : -1) * teamSign > 0 ? "won" : "lost"
