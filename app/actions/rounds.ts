@@ -8,7 +8,6 @@ import type { Match, Player, Round, RoundPlayer, Scores } from "@/lib/types"
 import { revalidatePath } from "next/cache"
 import { getPlayers } from "./players"
 import { getCourseHoles } from "./courses"
-import { isStraightUpMatchup } from "@/lib/match-rules"
 
 type MatchConfig = {
   type: "singles" | "team"
@@ -40,10 +39,8 @@ function cleanOverrides(raw: unknown, ids: number[]): Record<number, number> {
   return out
 }
 
-async function straightUpFor(teamA: number[], teamB: number[], requested: boolean | undefined) {
-  if (requested) return true
-  const players = await getPlayers()
-  return isStraightUpMatchup(teamA, teamB, players)
+async function straightUpFor(_teamA: number[], _teamB: number[], requested: boolean | undefined) {
+  return Boolean(requested)
 }
 
 export async function createRound(input: {

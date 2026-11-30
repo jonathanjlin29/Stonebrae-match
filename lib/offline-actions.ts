@@ -11,7 +11,6 @@ import {
   updatePressAmount,
   type MatchEdit,
 } from "@/app/actions/rounds"
-import { isStraightUpMatchup } from "@/lib/match-rules"
 import { createPlayer } from "@/app/actions/players"
 import { COURSE, STONEBRAE_ID, type SavedCourse } from "@/lib/course"
 import { cachePage, enqueueMutation, replayQueuedMutations, resolveId, setActiveOfflineRound } from "@/lib/offline-store"
@@ -92,7 +91,7 @@ export async function createRoundOffline(input: {
     nineBet: m.nineBet,
     backBet: m.backBet ?? m.nineBet,
     overallBet: m.overallBet,
-    straightUp: Boolean(m.straightUp) || isStraightUpMatchup(m.teamA, m.teamB, input.roster),
+    straightUp: Boolean(m.straightUp),
     noPar3Strokes: Boolean(m.noPar3Strokes),
     strokeOverrides: m.strokeOverrides ?? {},
     presses: [],

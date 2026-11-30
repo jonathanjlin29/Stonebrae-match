@@ -3,7 +3,6 @@
 import { useState, useTransition } from "react"
 import { Plus, RotateCcw, Trash2, X } from "lucide-react"
 import { createMatchOffline, deleteMatchOffline, updateMatchOffline } from "@/lib/offline-actions"
-import { isStraightUpMatchup } from "@/lib/match-rules"
 import { backBetOf, defaultMatchStrokes, defaultPressAmount, matchStrokeMap } from "@/lib/nassau"
 import { COURSE, type Hole } from "@/lib/course"
 import type { Match, Press } from "@/lib/types"
@@ -57,8 +56,7 @@ export function MatchEditor({
 
   const teamA = players.filter((p) => sides[p.id] === "A").map((p) => p.id)
   const teamB = players.filter((p) => sides[p.id] === "B").map((p) => p.id)
-  const forcedStraightUp = isStraightUpMatchup(teamA, teamB, players)
-  const effectiveStraightUp = straightUp || forcedStraightUp
+  const effectiveStraightUp = straightUp
 
   const num = (v: string) => Math.max(0, Math.round(Number(v) || 0))
 
@@ -210,16 +208,10 @@ export function MatchEditor({
         <input
           type="checkbox"
           checked={effectiveStraightUp}
-          disabled={forcedStraightUp}
           onChange={(e) => setStraightUp(e.target.checked)}
           className="mt-0.5 h-4 w-4 accent-[var(--color-primary)]"
         />
-        <span className="flex flex-col">
-          <span className="font-medium">Straight up (no handicap strokes)</span>
-          {forcedStraightUp && (
-            <span className="text-xs text-[var(--color-muted)]">JLeezy vs Sabooboo always plays straight up.</span>
-          )}
-        </span>
+        <span className="font-medium">Straight up (no handicap strokes)</span>
       </label>
 
       <label className={`flex items-start gap-2 text-sm ${effectiveStraightUp ? "opacity-50" : ""}`}>
