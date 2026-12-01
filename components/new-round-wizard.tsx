@@ -295,7 +295,8 @@ export function NewRoundWizard({
                       min={0}
                       inputMode="numeric"
                       aria-label="Bet per nine (front and back)"
-                      value={m.nineBet}
+                      placeholder="0"
+                      value={m.nineBet || ""}
                       onChange={(e) => {
                         const raw = e.target.value.replace(/^0+(?=\d)/, "")
                         updateMatch(i, { nineBet: raw === "" ? 0 : Number(raw) })
@@ -310,7 +311,8 @@ export function NewRoundWizard({
                       min={0}
                       inputMode="numeric"
                       aria-label="Bet overall"
-                      value={m.overallBet}
+                      placeholder="0"
+                      value={m.overallBet || ""}
                       onChange={(e) => {
                         const raw = e.target.value.replace(/^0+(?=\d)/, "")
                         updateMatch(i, { overallBet: raw === "" ? 0 : Number(raw) })
