@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation"
   import { Flag, Flame, TrendingUp, Swords, CheckCircle2, Lock, RefreshCw, Trash2, Copy, Link2, ArrowRight, HandCoins, ChevronDown, Bird, Pencil, Check, X } from "lucide-react"
 import { deleteRound } from "@/app/actions/rounds"
 import { saveScoreOffline, addPressOffline, completeRoundOffline, updatePressAmountOffline } from "@/lib/offline-actions"
-import { cachePage, getQueuedMutations } from "@/lib/offline-store"
+import { cachePage, enqueueMutation, getQueuedMutations } from "@/lib/offline-store"
 import {
   computeMatchMoney,
   computeMatchStatus,
@@ -1132,21 +1132,32 @@ function PressAmountEditor({
 }) {
   const [amount, setAmount] = useState(String(press.amount))
   const [error, setError] = useState(false)
-  const [pending, start] = useTransition()
+  const [pending, setPending] = useState(false)
 
-  function save() {
+  async function save() {
+    if (pending) return
     const value = Math.round(Math.max(0, Number(amount) || 0))
     if (value === press.amount) return onDone()
     setError(false)
-    start(async () => {
-      try {
-        await updatePressAmountOffline(roundId, matchId, press.id, value)
-        onSaved(value)
-        onDone()
-      } catch {
-        setError(true)
+    setPending(true)
+    // A stalled server-action response (e.g. a slow page revalidation) must not leave the
+    // dialog stuck on "Saving". After the timeout, queue the write for offline sync instead;
+    // setting an amount is idempotent, so a late server success plus a replay is harmless.
+    const timedOut = Symbol("timeout")
+    try {
+      const result = await Promise.race([
+        updatePressAmountOffline(roundId, matchId, press.id, value),
+        new Promise<typeof timedOut>((resolve) => setTimeout(() => resolve(timedOut), 8000)),
+      ])
+      if (result === timedOut) {
+        await enqueueMutation("updatePressAmount", { roundId, matchId, pressId: press.id, amount: value })
       }
-    })
+      onSaved(value)
+      onDone()
+    } catch {
+      setError(true)
+      setPending(false)
+    }
   }
 
   const dialogRef = useRef<HTMLDialogElement>(null)
