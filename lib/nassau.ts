@@ -23,6 +23,55 @@ function toPlayerMap(players: Player[]): PlayerMap {
   return m
 }
 
+type StrokeMatch = Pick<Match, "teamA" | "teamB" | "straightUp" | "noPar3Strokes" | "strokeOverrides">
+
+// Strokes each player gets off the lowest handicap in the match, before any manual override.
+export function defaultMatchStrokes(match: Pick<Match, "teamA" | "teamB">, players: Pick<Player, "id" | "handicap">[]) {
+  const ids = [...match.teamA, ...match.teamB]
+  const hcps = new Map(players.map((p) => [p.id, p.handicap]))
+  const known = ids.filter((id) => hcps.has(id))
+  const lowest = known.length ? Math.min(...known.map((id) => hcps.get(id)!)) : 0
+  const out: Record<number, number> = {}
+  for (const id of known) out[id] = Math.max(0, hcps.get(id)! - lowest)
+  return out
+}
+
+// Total strokes each player actually receives in this match (straight up → none; manual overrides win).
+export function matchStrokeCounts(match: StrokeMatch, players: Pick<Player, "id" | "handicap">[]) {
+  const counts = defaultMatchStrokes(match, players)
+  for (const id of Object.keys(counts).map(Number)) {
+    if (match.straightUp) counts[id] = 0
+    else {
+      const override = match.strokeOverrides?.[id]
+      if (override != null && Number.isFinite(Number(override))) counts[id] = Math.max(0, Math.round(Number(override)))
+    }
+  }
+  return counts
+}
+
+// Spreads `total` strokes over the hardest holes (by hole handicap). With `noPar3`, a stroke that
+// would land on a par 3 is forfeited rather than moved, so 13 strokes still only reach the 13th hole.
+export function allocateStrokes(total: number, courseHoles: Hole[], noPar3 = false): number[] {
+  const perHole = Array(courseHoles.length).fill(0)
+  if (total <= 0 || courseHoles.length === 0) return perHole
+  const ranked = courseHoles.map((h, i) => ({ i, hcp: h.hcp, par: h.par })).sort((a, b) => a.hcp - b.hcp)
+  const base = Math.floor(total / ranked.length)
+  const extra = total % ranked.length
+  ranked.forEach((h, rank) => {
+    perHole[h.i] = noPar3 && h.par === 3 ? 0 : base + (rank < extra ? 1 : 0)
+  })
+  return perHole
+}
+
+// playerId -> strokes received on each hole for this match.
+export function matchStrokeMap(match: StrokeMatch, players: Pick<Player, "id" | "handicap">[], courseHoles?: Hole[] | null) {
+  const holes = holesOrDefault(courseHoles)
+  const counts = matchStrokeCounts(match, players)
+  const map: Record<number, number[]> = {}
+  for (const [id, n] of Object.entries(counts)) map[Number(id)] = allocateStrokes(n, holes, Boolean(match.noPar3Strokes))
+  return map
+}
+
 // Returns cumulative status for team A over a hole range [start..end] (0-indexed inclusive)
 export function computeMatchStatus(
   match: Match,
@@ -37,29 +86,27 @@ export function computeMatchStatus(
   const all = [...match.teamA, ...match.teamB]
   if (all.some((id) => !map[id])) return []
 
-  const lowestHcp = Math.min(...all.map((id) => map[id].handicap))
-  const strokes = (id: number, holeHcp: number) =>
-    match.straightUp ? 0 : getStrokesGiven(map[id].handicap, lowestHcp, holeHcp)
+  const strokeMap = matchStrokeMap(match, players, courseData)
+  const strokes = (id: number, hole: number) => strokeMap[id]?.[hole] ?? 0
   let cumulativeA = 0
   const results: { hole: number; holeWinner: "A" | "B" | "halved"; statusA: number }[] = []
 
   for (let h = start; h <= end; h++) {
     const entered = all.every((id) => scores[id] && scores[id][h] != null)
     if (!entered) continue
-    const holeHcp = courseData[h].hcp
     let netA: number
     let netB: number
 
     if (match.type === "team") {
-      const nA = match.teamA.map((id) => (scores[id][h] as number) - strokes(id, holeHcp))
-      const nB = match.teamB.map((id) => (scores[id][h] as number) - strokes(id, holeHcp))
+      const nA = match.teamA.map((id) => (scores[id][h] as number) - strokes(id, h))
+      const nB = match.teamB.map((id) => (scores[id][h] as number) - strokes(id, h))
       netA = Math.min(...nA)
       netB = Math.min(...nB)
     } else {
       const idA = match.teamA[0]
       const idB = match.teamB[0]
-      netA = (scores[idA][h] as number) - strokes(idA, holeHcp)
-      netB = (scores[idB][h] as number) - strokes(idB, holeHcp)
+      netA = (scores[idA][h] as number) - strokes(idA, h)
+      netB = (scores[idB][h] as number) - strokes(idB, h)
     }
 
     let holeWinner: "A" | "B" | "halved"

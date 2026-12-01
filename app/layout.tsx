@@ -3,6 +3,7 @@ import { Outfit, Inter } from "next/font/google"
 import { ThemeProvider } from "@/components/theme-provider"
 import { OfflineProvider } from "@/components/offline-provider"
 import { LiquidGlassBackground } from "@/components/liquid-glass-background"
+import { ResizeObserverGuard } from "@/components/resize-observer-guard"
 import "./globals.css"
 
 const display = Outfit({
@@ -53,6 +54,7 @@ export default function RootLayout({
   return (
     <html lang="en" className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
       <body>
+        <ResizeObserverGuard />
         <ThemeProvider attribute="class" defaultTheme="dark" enableSystem disableTransitionOnChange>
           <LiquidGlassBackground />
           {children}

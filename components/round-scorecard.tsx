@@ -2,10 +2,10 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useTransition } from "react"
 import { useRouter } from "next/navigation"
-  import { Flag, Flame, TrendingUp, Swords, CheckCircle2, Lock, RefreshCw, Trash2, Copy, Link2, ArrowRight, HandCoins, ChevronDown, Bird, Pencil } from "lucide-react"
+  import { Flag, Flame, TrendingUp, Swords, CheckCircle2, Lock, RefreshCw, Trash2, Copy, Link2, ArrowRight, HandCoins, ChevronDown, Bird, Pencil, Check, X } from "lucide-react"
 import { deleteRound } from "@/app/actions/rounds"
 import { saveScoreOffline, addPressOffline, completeRoundOffline, updatePressAmountOffline } from "@/lib/offline-actions"
-import { cachePage, getQueuedMutations } from "@/lib/offline-store"
+import { cachePage, enqueueMutation, getQueuedMutations } from "@/lib/offline-store"
 import {
   computeMatchMoney,
   computeMatchStatus,
@@ -15,6 +15,7 @@ import {
   birdieStreakEndingAt,
   relToPar,
   getStrokesGiven,
+  matchStrokeMap,
   backBetOf,
   defaultPressAmount,
   nextUnplayedHole,
@@ -142,6 +143,26 @@ export function RoundScorecard({
     }
     return t
   }, [matches, scores, players, courseHoles])
+
+  // Stroke dots follow each match's real allocation (overrides, straight up, no-par-3 shifting).
+  // A player in several matches gets a dot wherever any of their matches gives them a stroke.
+  const holeStrokes = useMemo(() => {
+    const out: Record<number, number[]> = {}
+    for (const m of matches) {
+      const map = matchStrokeMap(m, players, courseHoles)
+      for (const [id, perHole] of Object.entries(map)) {
+        const prev = out[Number(id)] ?? Array(18).fill(0)
+        out[Number(id)] = prev.map((v, i) => Math.max(v, perHole[i] ?? 0))
+      }
+    }
+    return out
+  }, [matches, players, courseHoles])
+
+  function strokesOn(playerId: number, handicap: number, holeIndex: number) {
+    const fromMatches = holeStrokes[playerId]
+    if (fromMatches) return fromMatches[holeIndex] ?? 0
+    return getStrokesGiven(handicap, lowestHandicap, courseHoles[holeIndex].hcp)
+  }
 
   function fireCelebration(c: Omit<Celebration, "key">) {
     if (celebrationTimer.current) clearTimeout(celebrationTimer.current)
@@ -494,7 +515,7 @@ export function RoundScorecard({
                     return (
                       <td key={h} className="px-1 py-1.5 text-center">
                         <div className="relative inline-flex items-center justify-center">
-                          {getStrokesGiven(p.handicap, lowestHandicap, courseHoles[h].hcp) > 0 ? (
+                          {strokesOn(p.id, p.handicap, h) > 0 ? (
                             <span
                               aria-label={`${shortLabel(p)} gets a stroke on hole ${courseHoles[h].hole}`}
                               title="Stroke received"
@@ -576,7 +597,7 @@ export function RoundScorecard({
                       className="flex items-center justify-center border-b border-[var(--color-border)] px-1 py-1"
                     >
                       <div className="relative inline-flex items-center justify-center">
-                        {getStrokesGiven(p.handicap, lowestHandicap, h.hcp) > 0 ? (
+                        {strokesOn(p.id, p.handicap, hIdx) > 0 ? (
                           <span
                             aria-label={`${shortLabel(p)} gets a stroke on hole ${h.hole}`}
                             title="Stroke received"
@@ -862,6 +883,12 @@ function MatchCard({
               <span className="hidden sm:inline">Straight up</span>
             </Badge>
           )}
+          {match.noPar3Strokes && !match.straightUp && (
+            <Badge className="px-1.5 text-[9px] sm:text-[10px]" title="No handicap strokes on par 3s">
+              <span className="sm:hidden">No P3</span>
+              <span className="hidden sm:inline">No par 3 strokes</span>
+            </Badge>
+          )}
           <Badge className="px-1.5 text-[9px] tabular sm:px-2.5 sm:text-xs">
             ${match.nineBet}/${backBetOf(match)}/${match.overallBet}
           </Badge>
@@ -892,7 +919,7 @@ function MatchCard({
         </div>
       </div>
       {match.presses.length > 0 && (
-          <div className="mt-1 grid grid-cols-4 gap-1 sm:mt-2.5 sm:grid-cols-6">
+          <div className="mt-1 grid grid-cols-2 gap-1 sm:mt-2.5 sm:grid-cols-6">
           {match.presses.map((p) => (
             <PressRow
               key={p.id}
@@ -903,6 +930,9 @@ function MatchCard({
               players={players}
               courseHoles={courseHoles}
               currentPlayerId={currentPlayerId}
+              onAmountSaved={(pressId, amount) =>
+                onSaved({ ...match, presses: match.presses.map((pr) => (pr.id === pressId ? { ...pr, amount } : pr)) })
+              }
             />
           ))}
         </div>
@@ -999,6 +1029,7 @@ function MatchCard({
           roundId={roundId}
           match={match}
           players={players}
+          courseHoles={courseHoles}
           onSaved={onSaved}
           onDeleted={onDeleted}
           onClose={() => onEditingChange(false)}
@@ -1016,6 +1047,7 @@ function PressRow({
   players,
   courseHoles,
   currentPlayerId,
+  onAmountSaved,
 }: {
   roundId: number
   press: Press
@@ -1024,7 +1056,9 @@ function PressRow({
   players: { id: number; name: string; lastName: string | null; nickname: string | null; handicap: number }[]
   courseHoles: Hole[]
   currentPlayerId: number | null
+  onAmountSaved: (pressId: string, amount: number) => void
 }) {
+  const [editingAmount, setEditingAmount] = useState(false)
   const end = pressEndHole(press.scope)
   const status = computeSegmentStatus(match, scores, players, press.startHole, end, courseHoles)
   const label = status.holes.length
@@ -1048,7 +1082,7 @@ function PressRow({
 
   return (
     <div className={`liquid-glass-chip rounded-lg sm:rounded-xl px-1.5 py-1 text-[8px] leading-tight transition-colors ${statusTone}`}>
-      <div className="flex items-center gap-1 font-semibold">
+      <div className="flex items-center gap-1 whitespace-nowrap font-semibold">
         <span className="text-[10px] font-bold uppercase text-[var(--color-gold)]">{isAloha ? "Aloha" : "Press"}</span>
         {!isAloha && (
           <span className="tabular text-[var(--color-muted)]" title={`${scopeName} · started hole ${press.startHole + 1}`}>
@@ -1056,10 +1090,24 @@ function PressRow({
             {press.startHole + 1}
           </span>
         )}
-        <div className="ml-auto flex items-center">
-          <PressAmountEditor roundId={roundId} matchId={match.id} press={press} />
-        </div>
+        <button
+          onClick={() => setEditingAmount(true)}
+          aria-label={`Edit press amount, currently $${press.amount}`}
+          aria-haspopup="dialog"
+          className="ml-auto text-[12px] font-bold tabular text-[var(--color-primary)] underline underline-offset-2"
+        >
+          ${press.amount}
+        </button>
       </div>
+      {editingAmount && (
+        <PressAmountEditor
+          roundId={roundId}
+          matchId={match.id}
+          press={press}
+          onDone={() => setEditingAmount(false)}
+          onSaved={(amount) => onAmountSaved(press.id, amount)}
+        />
+      )}
       <div className="mt-0.5 flex items-center gap-1 text-[10px] font-normal tracking-tight">
         <span className="shrink-0">{label}</span>
         {status.frozen && <Lock className="h-2 w-2 shrink-0 text-[var(--color-gold)]" aria-label="Frozen" />}
@@ -1069,52 +1117,148 @@ function PressRow({
   )
 }
 
-function PressAmountEditor({ roundId, matchId, press }: { roundId: number; matchId: number; press: Press }) {
-  const [editing, setEditing] = useState(false)
+function PressAmountEditor({
+  roundId,
+  matchId,
+  press,
+  onDone,
+  onSaved,
+}: {
+  roundId: number
+  matchId: number
+  press: Press
+  onDone: () => void
+  onSaved: (amount: number) => void
+}) {
   const [amount, setAmount] = useState(String(press.amount))
-  const [, start] = useTransition()
+  const [error, setError] = useState(false)
+  const [pending, setPending] = useState(false)
 
-  function commit() {
+  async function save() {
+    if (pending) return
     const value = Math.round(Math.max(0, Number(amount) || 0))
-    setAmount(String(value))
-    setEditing(false)
-    if (value === press.amount) return
-    start(async () => {
-      await updatePressAmountOffline(roundId, matchId, press.id, value)
-    })
+    if (value === press.amount) return onDone()
+    setError(false)
+    setPending(true)
+    // A stalled server-action response (e.g. a slow page revalidation) must not leave the
+    // dialog stuck on "Saving". After the timeout, queue the write for offline sync instead;
+    // setting an amount is idempotent, so a late server success plus a replay is harmless.
+    const timedOut = Symbol("timeout")
+    try {
+      const result = await Promise.race([
+        updatePressAmountOffline(roundId, matchId, press.id, value),
+        new Promise<typeof timedOut>((resolve) => setTimeout(() => resolve(timedOut), 8000)),
+      ])
+      if (result === timedOut) {
+        await enqueueMutation("updatePressAmount", { roundId, matchId, pressId: press.id, amount: value })
+      }
+      onSaved(value)
+      onDone()
+    } catch {
+      setError(true)
+      setPending(false)
+    }
   }
 
-  if (editing) {
-    return (
-      <span className="flex items-center gap-1 text-[10px] font-semibold tabular">
-        <span className="text-[var(--color-muted)]">$</span>
-        <input
-          type="number"
-          autoFocus
-          value={amount}
-          onChange={(e) => setAmount(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") commit()
-            if (e.key === "Escape") {
-              setAmount(String(press.amount))
-              setEditing(false)
-            }
-          }}
-          className="h-5 w-10 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-1.5 text-center outline-none focus:border-[var(--color-primary)]"
-        />
-      </span>
-    )
-  }
+  const dialogRef = useRef<HTMLDialogElement>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (!dialog.open) dialog.showModal()
+    inputRef.current?.select()
+    return () => {
+      if (dialog.open) dialog.close()
+    }
+  }, [])
+
+  const titleId = `press-amount-title-${press.id}`
 
   return (
-    <button
-      onClick={() => setEditing(true)}
-      aria-label={`Edit press amount, currently $${press.amount}`}
-      className="text-[12px] font-bold tabular text-[var(--color-primary)] underline underline-offset-2"
+    <dialog
+      ref={dialogRef}
+      aria-labelledby={titleId}
+      onClose={() => {
+        // The close event is async; a dev-mode effect re-run may already have reopened the dialog.
+        if (!dialogRef.current?.open) onDone()
+      }}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onDone()
+      }}
+      className="m-auto w-[min(22rem,calc(100%-2rem))] rounded-2xl border border-[var(--color-border)] bg-[var(--color-surface)] p-0 text-[var(--color-foreground)] backdrop:bg-[color-mix(in_srgb,var(--color-background)_75%,transparent)] backdrop:backdrop-blur-sm"
     >
-      ${press.amount}
-    </button>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault()
+          save()
+        }}
+        className="flex flex-col gap-4 p-5 text-sm leading-relaxed"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col">
+            <h2 id={titleId} className="text-base font-semibold">
+              Edit press amount
+            </h2>
+            <p className="text-xs text-[var(--color-muted)]">Currently ${press.amount}</p>
+          </div>
+          <button
+            type="button"
+            onClick={onDone}
+            aria-label="Close"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full text-[var(--color-muted)] hover:bg-[var(--color-border)]"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+
+        <label className="flex flex-col gap-1.5">
+          <span className="text-xs font-medium text-[var(--color-muted)]">New amount</span>
+          <div
+            className={`flex h-14 items-center gap-2 rounded-xl border bg-[var(--color-surface-2)] px-4 focus-within:border-[var(--color-primary)] ${
+              error ? "border-[var(--color-danger)]" : "border-[var(--color-border)]"
+            }`}
+          >
+            <span className="text-2xl font-semibold text-[var(--color-muted)]">$</span>
+            <input
+              ref={inputRef}
+              type="number"
+              inputMode="numeric"
+              min={0}
+              autoFocus
+              aria-invalid={error}
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+              className="min-w-0 flex-1 bg-transparent text-2xl font-bold tabular outline-none"
+            />
+          </div>
+        </label>
+
+        {error && (
+          <p role="alert" className="text-xs text-[var(--color-danger)]">
+            {"Couldn't save. Try again."}
+          </p>
+        )}
+
+        <div className="flex gap-2">
+          <button
+            type="button"
+            onClick={onDone}
+            className="h-11 flex-1 rounded-full border border-[var(--color-border)] font-semibold text-[var(--color-foreground)] hover:bg-[var(--color-border)]"
+          >
+            Cancel
+          </button>
+          <button
+            type="submit"
+            disabled={pending}
+            className="flex h-11 flex-1 items-center justify-center gap-1.5 rounded-full bg-[var(--color-primary)] font-semibold text-[var(--color-primary-foreground)] disabled:opacity-50"
+          >
+            <Check className="h-4 w-4" />
+            {pending ? "Saving..." : "Save"}
+          </button>
+        </div>
+      </form>
+    </dialog>
   )
 }
 
@@ -1302,7 +1446,7 @@ function HoleTimeline({
 }) {
   if (holes.length === 0) return null
   return (
-    <div className={`flex gap-px sm:flex-wrap sm:gap-1 ${className}`}>
+    <div className={`flex gap-0.5 sm:flex-wrap sm:gap-1 ${className}`}>
       {holes.map(({ hole, holeWinner }) => {
         const outcome =
           holeWinner === "halved" ? "push" : (holeWinner === "A" ? 1 : -1) * teamSign > 0 ? "won" : "lost"
@@ -1456,6 +1600,8 @@ function mergeMatches(server: Match[], local: Match[], removed: RemovedLocally):
   const merged: Match[] = local.map((lm) => {
     const sm = server.find((m) => m.id === lm.id)
     if (!sm) return lm
+    // A local copy with repeated press ids is corrupt (React can't track those rows), so the server's list wins.
+    if (new Set(lm.presses.map((p) => p.id)).size !== lm.presses.length) return { ...lm, presses: sm.presses }
     const presses = lm.presses.map((lp) => {
       if (!lp.id.startsWith("local-")) return lp
       const saved = sm.presses.find((sp) => sp.scope === lp.scope && sp.startHole === lp.startHole)

@@ -8,7 +8,6 @@ import type { Match, Player, Round, RoundPlayer, Scores } from "@/lib/types"
 import { revalidatePath } from "next/cache"
 import { getPlayers } from "./players"
 import { getCourseHoles } from "./courses"
-import { isStraightUpMatchup } from "@/lib/match-rules"
 
 type MatchConfig = {
   type: "singles" | "team"
@@ -18,6 +17,8 @@ type MatchConfig = {
   backBet?: number
   overallBet: number
   straightUp?: boolean
+  noPar3Strokes?: boolean
+  strokeOverrides?: Record<number, number>
 }
 
 function cleanBet(n: unknown, fallback = 0): number {
@@ -25,10 +26,21 @@ function cleanBet(n: unknown, fallback = 0): number {
   return Number.isFinite(v) ? Math.max(0, Math.round(v)) : fallback
 }
 
-async function straightUpFor(teamA: number[], teamB: number[], requested: boolean | undefined) {
-  if (requested) return true
-  const players = await getPlayers()
-  return isStraightUpMatchup(teamA, teamB, players)
+// Keeps only overrides for players actually in the match, as whole strokes between 0 and 54.
+function cleanOverrides(raw: unknown, ids: number[]): Record<number, number> {
+  const out: Record<number, number> = {}
+  if (!raw || typeof raw !== "object") return out
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    const id = Number(key)
+    const n = Number(value)
+    if (!ids.includes(id) || value == null || value === "" || !Number.isFinite(n)) continue
+    out[id] = Math.min(54, Math.max(0, Math.round(n)))
+  }
+  return out
+}
+
+async function straightUpFor(_teamA: number[], _teamB: number[], requested: boolean | undefined) {
+  return Boolean(requested)
 }
 
 export async function createRound(input: {
@@ -56,9 +68,10 @@ export async function createRound(input: {
     const nineBet = cleanBet(m.nineBet)
     const backBet = cleanBet(m.backBet, nineBet)
     const straightUp = await straightUpFor(m.teamA, m.teamB, m.straightUp)
+    const overrides = cleanOverrides(m.strokeOverrides, [...m.teamA, ...m.teamB])
     await sql`
-      INSERT INTO matches (round_id, type, team_a, team_b, nine_bet, back_bet, overall_bet, straight_up)
-      VALUES (${roundId}, ${m.type}, ${JSON.stringify(m.teamA)}, ${JSON.stringify(m.teamB)}, ${nineBet}, ${backBet}, ${cleanBet(m.overallBet)}, ${straightUp})`
+      INSERT INTO matches (round_id, type, team_a, team_b, nine_bet, back_bet, overall_bet, straight_up, no_par3_strokes, stroke_overrides)
+      VALUES (${roundId}, ${m.type}, ${JSON.stringify(m.teamA)}, ${JSON.stringify(m.teamB)}, ${nineBet}, ${backBet}, ${cleanBet(m.overallBet)}, ${straightUp}, ${Boolean(m.noPar3Strokes)}, ${JSON.stringify(overrides)})`
   }
 
   revalidatePath("/")
@@ -108,6 +121,8 @@ export async function getRound(id: number): Promise<Round | null> {
     backBet: row.back_bet == null ? Number(row.nine_bet) : Number(row.back_bet),
     overallBet: Number(row.overall_bet),
     straightUp: Boolean(row.straight_up),
+    noPar3Strokes: Boolean(row.no_par3_strokes),
+    strokeOverrides: row.stroke_overrides ?? {},
     presses: row.presses ?? [],
     results: row.results ?? { front: null, back: null, overall: null, pressResults: {} },
     money: row.money ?? {},
@@ -142,6 +157,10 @@ export async function saveScore(roundId: number, playerId: number, hole: number,
   return { ok: true }
 }
 
+function newPressId() {
+  return `p${Date.now()}${crypto.randomUUID().slice(0, 8)}`
+}
+
 export async function addPress(
   roundId: number,
   matchId: number,
@@ -153,7 +172,7 @@ export async function addPress(
   const rows = await sql`SELECT presses FROM matches WHERE id = ${matchId}`
   const presses = (rows[0]?.presses ?? []) as any[]
   presses.push({
-    id: `p${Date.now()}${Math.random().toString(36).slice(2, 6)}`,
+    id: newPressId(),
     matchId,
     scope,
     startHole,
@@ -184,6 +203,8 @@ export type MatchEdit = {
   backBet: number
   overallBet: number
   straightUp: boolean
+  noPar3Strokes?: boolean
+  strokeOverrides?: Record<number, number>
   presses: { id: string; scope: "front" | "back" | "overall"; startHole: number; initiatedBy: "A" | "B"; amount: number }[]
 }
 
@@ -207,10 +228,14 @@ export async function updateMatch(
   if ([...teamA, ...teamB].some((id) => !inRound.has(id))) return { ok: false, error: "Players must be in this round." }
 
   const type = teamA.length === 1 && teamB.length === 1 ? "singles" : "team"
+  const seenIds = new Set<string>()
   const presses = edit.presses.map((p) => {
     const [lo, hi] = p.scope === "front" ? [0, 8] : p.scope === "back" ? [9, 17] : [0, 17]
+    let id = String(p.id)
+    if (!id || seenIds.has(id)) id = newPressId()
+    seenIds.add(id)
     return {
-      id: String(p.id),
+      id,
       matchId,
       scope: p.scope,
       startHole: Math.min(hi, Math.max(lo, Math.round(Number(p.startHole) || lo))),
@@ -230,6 +255,8 @@ export async function updateMatch(
       back_bet = ${cleanBet(edit.backBet, nineBet)},
       overall_bet = ${cleanBet(edit.overallBet)},
       straight_up = ${straightUp},
+      no_par3_strokes = ${Boolean(edit.noPar3Strokes)},
+      stroke_overrides = ${JSON.stringify(cleanOverrides(edit.strokeOverrides, [...teamA, ...teamB]))},
       presses = ${JSON.stringify(presses)}
     WHERE id = ${matchId} AND round_id = ${roundId}
     RETURNING id`
@@ -259,8 +286,8 @@ export async function createMatch(
   const nineBet = cleanBet(config.nineBet)
   const straightUp = await straightUpFor(teamA, teamB, config.straightUp)
   const rows = await sql`
-    INSERT INTO matches (round_id, type, team_a, team_b, nine_bet, back_bet, overall_bet, straight_up)
-    VALUES (${roundId}, ${type}, ${JSON.stringify(teamA)}, ${JSON.stringify(teamB)}, ${nineBet}, ${cleanBet(config.backBet, nineBet)}, ${cleanBet(config.overallBet)}, ${straightUp})
+    INSERT INTO matches (round_id, type, team_a, team_b, nine_bet, back_bet, overall_bet, straight_up, no_par3_strokes, stroke_overrides)
+    VALUES (${roundId}, ${type}, ${JSON.stringify(teamA)}, ${JSON.stringify(teamB)}, ${nineBet}, ${cleanBet(config.backBet, nineBet)}, ${cleanBet(config.overallBet)}, ${straightUp}, ${Boolean(config.noPar3Strokes)}, ${JSON.stringify(cleanOverrides(config.strokeOverrides, [...teamA, ...teamB]))})
     RETURNING id`
 
   await recomputeRoundMoney(roundId)

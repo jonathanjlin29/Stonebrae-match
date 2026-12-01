@@ -1,4 +1,4 @@
-const CACHE_NAME = "stonebrae-shell-v1"
+const CACHE_NAME = "stonebrae-shell-v2"
 const OFFLINE_URL = "/offline"
 
 self.addEventListener("install", (event) => {
@@ -7,8 +7,19 @@ self.addEventListener("install", (event) => {
 })
 
 self.addEventListener("activate", (event) => {
-  event.waitUntil(self.clients.claim())
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  )
 })
+
+function putInCache(request, response) {
+  if (!response.ok) return
+  const copy = response.clone()
+  caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+}
 
 self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return
@@ -19,8 +30,7 @@ self.addEventListener("fetch", (event) => {
     event.respondWith(
       fetch(event.request)
         .then((response) => {
-          const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy))
+          putInCache(event.request, response)
           return response
         })
         .catch(async () => (await caches.match(event.request)) || (await caches.match(OFFLINE_URL))),
@@ -28,17 +38,29 @@ self.addEventListener("fetch", (event) => {
     return
   }
 
+  // Content-hashed build assets never change, so cache-first is safe for them only.
+  if (url.pathname.startsWith("/_next/static/")) {
+    event.respondWith(
+      caches.match(event.request).then(
+        (cached) =>
+          cached ||
+          fetch(event.request).then((response) => {
+            putInCache(event.request, response)
+            return response
+          }),
+      ),
+    )
+    return
+  }
+
+  // Everything else (RSC payloads, images, API data): network first, cache as offline fallback.
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      const network = fetch(event.request).then((response) => {
-        if (response.ok) {
-          const copy = response.clone()
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy))
-        }
+    fetch(event.request)
+      .then((response) => {
+        putInCache(event.request, response)
         return response
       })
-      return cached || network
-    }),
+      .catch(async () => (await caches.match(event.request)) || Response.error()),
   )
 })
 

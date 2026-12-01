@@ -91,7 +91,7 @@ export function MatchCompactList({
                   </span>
                   <span className="truncate text-[11px] leading-tight text-[var(--color-muted)] tabular">
                     ${m.nineBet}/${m.backBet}/${m.overallBet}
-                    {m.straightUp ? " · straight" : ""}
+                    {m.straightUp ? " · straight" : m.noPar3Strokes ? " · no P3 strokes" : ""}
                   </span>
                 </span>
                 {segs.map((st, i) => (
