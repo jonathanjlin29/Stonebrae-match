@@ -830,7 +830,8 @@ function MatchCard({
 
   function openPress(choice: PressChoice) {
     setPressChoice(choice)
-    setPressAmount(String(choice === "aloha" ? match.overallBet : defaultPressAmount(match, choice)))
+    const suggested = choice === "aloha" ? match.overallBet : defaultPressAmount(match, choice)
+    setPressAmount(suggested ? String(suggested) : "")
     setPressStart(choice === "aloha" ? ALOHA_HOLE : latestStartFor(choice))
     setPressError(null)
   }
@@ -978,6 +979,8 @@ function MatchCard({
                 <input
                   type="number"
                   autoFocus
+                  inputMode="numeric"
+                  placeholder="0"
                   value={pressAmount}
                   onChange={(e) => setPressAmount(e.target.value)}
                   className="h-9 w-20 rounded-full border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 text-center font-semibold tabular outline-none focus:border-[var(--color-primary)]"
@@ -1130,7 +1133,7 @@ function PressAmountEditor({
   onDone: () => void
   onSaved: (amount: number) => void
 }) {
-  const [amount, setAmount] = useState(String(press.amount))
+  const [amount, setAmount] = useState(press.amount ? String(press.amount) : "")
   const [error, setError] = useState(false)
   const [pending, setPending] = useState(false)
 
@@ -1227,6 +1230,7 @@ function PressAmountEditor({
               min={0}
               autoFocus
               aria-invalid={error}
+              placeholder="0"
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
               className="min-w-0 flex-1 bg-transparent text-2xl font-bold tabular outline-none"

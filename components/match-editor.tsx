@@ -16,6 +16,8 @@ type Scope = Press["scope"]
 const inputCls =
   "h-9 w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface-2)] px-2 text-center font-semibold tabular outline-none focus:border-[var(--color-primary)]"
 
+const amountText = (n: number | null | undefined) => (n ? String(n) : "")
+
 export function MatchEditor({
   roundId,
   match,
@@ -41,15 +43,18 @@ export function MatchEditor({
       players.map((p) => [p.id, match.teamA.includes(p.id) ? "A" : match.teamB.includes(p.id) ? "B" : null]),
     ),
   )
-  const [frontBet, setFrontBet] = useState(String(match.nineBet))
-  const [backBet, setBackBet] = useState(String(backBetOf(match)))
-  const [overallBet, setOverallBet] = useState(String(match.overallBet))
+  const [frontBet, setFrontBet] = useState(amountText(match.nineBet))
+  const [backBet, setBackBet] = useState(amountText(backBetOf(match)))
+  const [overallBet, setOverallBet] = useState(amountText(match.overallBet))
   const [straightUp, setStraightUp] = useState(match.straightUp)
   const [noPar3Strokes, setNoPar3Strokes] = useState(Boolean(match.noPar3Strokes))
   const [strokeInputs, setStrokeInputs] = useState<Record<number, string>>(() =>
     Object.fromEntries(Object.entries(match.strokeOverrides ?? {}).map(([id, n]) => [id, String(n)])),
   )
   const [presses, setPresses] = useState<Press[]>(() => match.presses.map((p) => ({ ...p })))
+  const [pressAmounts, setPressAmounts] = useState<Record<string, string>>(() =>
+    Object.fromEntries(match.presses.map((p) => [p.id, amountText(p.amount)])),
+  )
   const [error, setError] = useState<string | null>(null)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [pending, start] = useTransition()
@@ -81,17 +86,10 @@ export function MatchEditor({
   function addPressRow(scope: Scope) {
     const startHole = scope === "back" ? 9 : 0
     const draft: Match = { ...match, nineBet: num(frontBet), backBet: num(backBet), overallBet: num(overallBet) }
-    setPresses((prev) => [
-      ...prev,
-      {
-        id: `p${Date.now()}${crypto.randomUUID().slice(0, 8)}`,
-        matchId: match.id,
-        scope,
-        startHole,
-        initiatedBy: "A",
-        amount: defaultPressAmount(draft, scope),
-      },
-    ])
+    const id = `p${Date.now()}${crypto.randomUUID().slice(0, 8)}`
+    const amount = defaultPressAmount(draft, scope)
+    setPresses((prev) => [...prev, { id, matchId: match.id, scope, startHole, initiatedBy: "A", amount }])
+    setPressAmounts((prev) => ({ ...prev, [id]: amountText(amount) }))
   }
 
   function save() {
@@ -110,7 +108,7 @@ export function MatchEditor({
       straightUp: effectiveStraightUp,
       noPar3Strokes,
       strokeOverrides: effectiveStraightUp ? {} : strokeOverrides,
-      presses: presses.map((p) => ({ ...p, amount: Math.max(0, Math.round(p.amount || 0)) })),
+      presses: presses.map((p) => ({ ...p, amount: num(pressAmounts[p.id] ?? "") })),
     }
     start(async () => {
       if (isCreate) {
@@ -191,15 +189,15 @@ export function MatchEditor({
         <div className="grid grid-cols-3 gap-2">
           <label className="flex flex-col gap-1 text-xs text-[var(--color-muted)]">
             Front 9
-            <input type="number" inputMode="numeric" min={0} value={frontBet} onChange={(e) => setFrontBet(e.target.value)} className={inputCls} />
+            <input type="number" inputMode="numeric" min={0} placeholder="0" value={frontBet} onChange={(e) => setFrontBet(e.target.value)} className={inputCls} />
           </label>
           <label className="flex flex-col gap-1 text-xs text-[var(--color-muted)]">
             Back 9
-            <input type="number" inputMode="numeric" min={0} value={backBet} onChange={(e) => setBackBet(e.target.value)} className={inputCls} />
+            <input type="number" inputMode="numeric" min={0} placeholder="0" value={backBet} onChange={(e) => setBackBet(e.target.value)} className={inputCls} />
           </label>
           <label className="flex flex-col gap-1 text-xs text-[var(--color-muted)]">
             Overall
-            <input type="number" inputMode="numeric" min={0} value={overallBet} onChange={(e) => setOverallBet(e.target.value)} className={inputCls} />
+            <input type="number" inputMode="numeric" min={0} placeholder="0" value={overallBet} onChange={(e) => setOverallBet(e.target.value)} className={inputCls} />
           </label>
         </div>
       </fieldset>
@@ -330,9 +328,11 @@ export function MatchEditor({
                 <input
                   type="number"
                   aria-label="Press amount"
+                  inputMode="numeric"
                   min={0}
-                  value={p.amount}
-                  onChange={(e) => updatePress(p.id, { amount: Number(e.target.value) })}
+                  placeholder="0"
+                  value={pressAmounts[p.id] ?? ""}
+                  onChange={(e) => setPressAmounts((prev) => ({ ...prev, [p.id]: e.target.value }))}
                   className="h-8 w-12 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] text-center text-xs font-semibold tabular"
                 />
               </label>
