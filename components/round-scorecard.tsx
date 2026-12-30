@@ -484,6 +484,9 @@ export function RoundScorecard({
               <th className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[var(--color-foreground)]">
                 Tot
               </th>
+              <th className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[var(--color-foreground)]">
+                <abbr title="Score vs par" className="no-underline">+/-</abbr>
+              </th>
               <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide">Money</th>
             </tr>
           </thead>
@@ -541,6 +544,11 @@ export function RoundScorecard({
                     )
                   })}
                   <td className="px-2 py-2 text-center font-display text-lg tabular">{playedAny ? tot : "–"}</td>
+                  <td
+                    className={`px-2 py-2 text-center font-display text-lg tabular ${toParClass(scoreToPar(holes, courseHoles))}`}
+                  >
+                    {formatToPar(scoreToPar(holes, courseHoles))}
+                  </td>
                   <td className={`px-3 py-2 text-center font-display text-lg tabular ${moneyClass(totals[p.id] ?? 0)}`}>
                     {formatMoney(totals[p.id] ?? 0)}
                   </td>
@@ -678,6 +686,21 @@ export function RoundScorecard({
                   className="flex items-center justify-center border-b border-[var(--color-border)] px-1 py-2 font-display text-base tabular"
                 >
                   {playedAny ? tot : "–"}
+                </div>
+              )
+            })}
+
+            <div className="flex items-center justify-center border-b border-[var(--color-border)] px-1 py-2 text-[10px] font-semibold uppercase tracking-wide text-[var(--color-muted)]">
+              <abbr title="Score vs par" className="no-underline">+/-</abbr>
+            </div>
+            {players.map((p) => {
+              const diff = scoreToPar(scores[p.id] ?? Array(18).fill(null), courseHoles)
+              return (
+                <div
+                  key={p.id}
+                  className={`flex items-center justify-center border-b border-[var(--color-border)] px-1 py-2 font-display text-base tabular ${toParClass(diff)}`}
+                >
+                  {formatToPar(diff)}
                 </div>
               )
             })}
@@ -1623,6 +1646,28 @@ function mergeMatches(server: Match[], local: Match[], removed: RemovedLocally):
     merged.push({ ...sm, presses: sm.presses.filter((sp) => !removed.pressKeys.has(pressKey(sm.id, sp))) })
   }
   return merged
+}
+
+function scoreToPar(holes: (number | null)[], courseHoles: Hole[]): number | null {
+  let diff = 0
+  let played = false
+  holes.forEach((v, i) => {
+    if (v == null || !courseHoles[i]) return
+    diff += v - courseHoles[i].par
+    played = true
+  })
+  return played ? diff : null
+}
+
+function formatToPar(diff: number | null): string {
+  if (diff == null) return "–"
+  if (diff === 0) return "E"
+  return diff > 0 ? `+${diff}` : `${diff}`
+}
+
+function toParClass(diff: number | null): string {
+  if (diff == null || diff === 0) return "text-[var(--color-foreground)]"
+  return diff < 0 ? "text-[var(--color-primary)]" : "text-[var(--color-danger)]"
 }
 
 function sumRange(holes: (number | null)[], start: number, end: number): number | null {
