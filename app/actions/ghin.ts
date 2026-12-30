@@ -28,7 +28,7 @@ export async function linkGhin(
   if (!(await canEditPlayers())) return { ok: false, error: "Sign in to add GHIN numbers." }
   if (!validPlayerId(playerId)) return { ok: false, error: "Unknown player." }
   const ghin = String(ghinNumber ?? "").replace(/\D/g, "")
-  if (ghin.length < 5 || ghin.length > 10) return { ok: false, error: "GHIN numbers are 5–10 digits." }
+  if (ghin.length < 1 || ghin.length > 10) return { ok: false, error: "GHIN numbers are up to 10 digits." }
 
   const exists = await sql`SELECT id FROM players WHERE id = ${playerId}`
   if (!exists[0]) return { ok: false, error: "Unknown player." }

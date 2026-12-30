@@ -109,7 +109,7 @@ export function GhinControl({
             />
             <button
               type="submit"
-              disabled={pending || ghin.length < 5}
+              disabled={pending || ghin.length === 0}
               className="h-8 rounded-full bg-[var(--color-primary)] px-3 text-xs font-semibold text-[var(--color-primary-foreground)] disabled:opacity-40"
             >
               Look up
