@@ -16,6 +16,7 @@ import {
   relToPar,
   getStrokesGiven,
   matchStrokeMap,
+  matchStrokeCounts,
   backBetOf,
   defaultPressAmount,
   nextUnplayedHole,
@@ -828,6 +829,13 @@ function MatchCard({
   const teamBName = match.teamB.map((id) => shortLabel(byId[id])).join(" & ")
   const teamAPlayers = match.teamA.map((id) => byId[id]).filter(Boolean)
   const teamBPlayers = match.teamB.map((id) => byId[id]).filter(Boolean)
+  const strokeCounts = matchStrokeCounts(match, players)
+  const strokeReceivers = [...match.teamA, ...match.teamB].filter((id) => (strokeCounts[id] ?? 0) > 0)
+  const strokeSummary = match.straightUp
+    ? "No strokes (straight up)"
+    : strokeReceivers.length === 0
+      ? "No strokes"
+      : `Strokes: ${strokeReceivers.map((id) => `${shortLabel(byId[id])} ${strokeCounts[id]}`).join(", ")}`
 
   const front = computeSegmentStatus(match, scores, players, 0, 8, courseHoles)
   const back = computeSegmentStatus(match, scores, players, 9, 17, courseHoles)
@@ -943,6 +951,9 @@ function MatchCard({
           )}
         </div>
       </div>
+      <p className="mb-1.5 truncate text-[11px] leading-tight text-[var(--color-muted)] tabular sm:mb-3 sm:text-xs">
+        {strokeSummary}
+      </p>
       <div className="grid grid-cols-3 items-start gap-1 sm:gap-1.5">
         <div className="grid content-start gap-1">
           <StatusRow label="Front" value={frontLabel} status={frontStatus} frozen={front.frozen} />

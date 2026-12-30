@@ -1,7 +1,7 @@
 "use client"
 
 import { Pencil, Swords } from "lucide-react"
-import { computeMatchMoney, computeSegmentStatus, pressEndHole } from "@/lib/nassau"
+import { computeMatchMoney, computeSegmentStatus, matchStrokeCounts, pressEndHole } from "@/lib/nassau"
 import type { Hole } from "@/lib/course"
 import type { Match, Player, Scores } from "@/lib/types"
 import { formatMoney, moneyClass, shortLabel } from "@/lib/util"
@@ -72,6 +72,13 @@ export function MatchCompactList({
           })
           const nameA = m.teamA.map((id) => shortLabel(byId[id])).join(" & ")
           const nameB = m.teamB.map((id) => shortLabel(byId[id])).join(" & ")
+          const strokeCounts = matchStrokeCounts(m, players)
+          const receivers = [...m.teamA, ...m.teamB].filter((id) => (strokeCounts[id] ?? 0) > 0)
+          const strokeSummary = m.straightUp
+            ? "No strokes (straight up)"
+            : receivers.length === 0
+              ? "No strokes"
+              : `Strokes: ${receivers.map((id) => `${shortLabel(byId[id])} ${strokeCounts[id]}`).join(", ")}`
 
           return (
             <li key={m.id}>
@@ -92,6 +99,9 @@ export function MatchCompactList({
                   <span className="truncate text-[11px] leading-tight text-[var(--color-muted)] tabular">
                     ${m.nineBet}/${m.backBet}/${m.overallBet}
                     {m.straightUp ? " · straight" : m.noPar3Strokes ? " · no P3 strokes" : ""}
+                  </span>
+  <span className="whitespace-normal break-words text-[11px] leading-tight text-[var(--color-muted)] tabular">
+  {strokeSummary}
                   </span>
                 </span>
                 {segs.map((st, i) => (
