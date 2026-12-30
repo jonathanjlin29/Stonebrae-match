@@ -17,6 +17,8 @@ function mapPlayer(row: any): Player {
     handicap: row.handicap,
     nickname: row.nickname ?? null,
     photoUrl: avatarUrl(row.id, row.photo_version ?? null, !!row.has_photo),
+    ghinNumber: row.ghin_number ?? null,
+    handicapIndex: row.handicap_index == null ? null : Number(row.handicap_index),
   }
 }
 

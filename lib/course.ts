@@ -1,8 +1,25 @@
 export type Hole = { hole: number; par: number; hcp: number; yards: number }
 export type Course = { name: string; holes: Hole[] }
 export type SavedCourse = Course & { id: string; builtIn: boolean }
+export type Tee = { name: string; rating: number; slope: number; par: number }
 
 export const STONEBRAE_ID = "stonebrae"
+
+// Men's ratings from the USGA Course Rating database (via GHIN), longest to shortest.
+export const STONEBRAE_TEES: Tee[] = [
+  { name: "Tour", rating: 74.7, slope: 139, par: 72 },
+  { name: "Tour/Black", rating: 73.4, slope: 138, par: 72 },
+  { name: "Black", rating: 71.9, slope: 132, par: 72 },
+  { name: "Black/Silver", rating: 70.5, slope: 131, par: 72 },
+  { name: "Silver", rating: 69.3, slope: 128, par: 72 },
+  { name: "Silver/Orange", rating: 68.1, slope: 125, par: 72 },
+  { name: "Orange", rating: 66.9, slope: 122, par: 72 },
+]
+export const DEFAULT_TEE = "Black"
+
+export function teesForCourse(courseId: string): Tee[] {
+  return courseId === STONEBRAE_ID ? STONEBRAE_TEES : []
+}
 
 export const COURSE: Course = {
   name: "Stonebrae",

@@ -7,6 +7,8 @@ export type Player = {
   handicap: number
   nickname: string | null
   photoUrl?: string | null
+  ghinNumber?: string | null
+  handicapIndex?: number | null
 }
 
 export type RoundPlayer = Player & {
