@@ -3,7 +3,7 @@
 import { useState, useTransition } from "react"
 import { Loader2 } from "lucide-react"
 import { linkGhin, setHandicapIndex, unlinkGhin } from "@/app/actions/ghin"
-import { formatIndex } from "@/lib/handicap"
+import { formatCourseHandicap, formatIndex } from "@/lib/handicap"
 
 export type GhinState = { ghinNumber: string | null; handicapIndex: number | null }
 
@@ -69,7 +69,8 @@ export function GhinControl({
         {courseHandicap != null && (
           <>
             {" → "}
-            <span className="font-semibold text-[var(--color-primary)] tabular-nums">{courseHandicap}</span> strokes
+            <span className="font-semibold text-[var(--color-primary)] tabular-nums">{formatCourseHandicap(courseHandicap)}</span>
+            {courseHandicap < 0 ? " (gives strokes)" : " strokes"}
           </>
         )}
       </>

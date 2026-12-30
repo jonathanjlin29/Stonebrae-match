@@ -6,7 +6,7 @@ import { Check, Plus, Minus, Users, User, ArrowRight, ArrowLeft, X } from "lucid
 import { createPlayerOffline, createRoundOffline } from "@/lib/offline-actions"
 import type { Player } from "@/lib/types"
 import { DEFAULT_TEE, teesForCourse, type SavedCourse } from "@/lib/course"
-import { courseHandicap } from "@/lib/handicap"
+import { courseHandicap, formatCourseHandicap, MAX_COURSE_HANDICAP, MIN_COURSE_HANDICAP } from "@/lib/handicap"
 import { refreshHandicapIndexes } from "@/app/actions/ghin"
 import { CourseStep } from "./course-step"
 import { GhinControl, type GhinState } from "./ghin-control"
@@ -549,8 +549,8 @@ function StepDot({ n, active, done, label }: { n: number; active: boolean; done:
 }
 
 function HandicapStepper({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const min = 0
-  const max = 54
+  const min = MIN_COURSE_HANDICAP
+  const max = MAX_COURSE_HANDICAP
   return (
     <div className="flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] p-0.5">
       <button
@@ -562,7 +562,7 @@ function HandicapStepper({ value, onChange }: { value: number; onChange: (v: num
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
-      <span className="w-7 text-center font-display text-base tabular-nums">{value}</span>
+      <span className="w-7 text-center font-display text-base tabular-nums">{formatCourseHandicap(value)}</span>
       <button
         type="button"
         onClick={() => onChange(Math.min(max, value + 1))}
