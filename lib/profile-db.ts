@@ -1,5 +1,5 @@
 import { drizzle } from "drizzle-orm/node-postgres"
-import { integer, pgTable, text } from "drizzle-orm/pg-core"
+import { integer, numeric, pgTable, text } from "drizzle-orm/pg-core"
 import { Pool } from "pg"
 
 const globalDb = globalThis as unknown as { profilePool?: Pool }
@@ -16,6 +16,8 @@ export const profilePlayers = pgTable("players", {
   email: text("email"),
   photoPath: text("photo_path"),
   photoVersion: text("photo_version"),
+  ghinNumber: text("ghin_number"),
+  handicapIndex: numeric("handicap_index", { mode: "number" }),
 })
 
 export const publicPlayerFields = {
@@ -26,6 +28,8 @@ export const publicPlayerFields = {
   nickname: profilePlayers.nickname,
   photo_version: profilePlayers.photoVersion,
   has_photo: profilePlayers.photoPath,
+  ghin_number: profilePlayers.ghinNumber,
+  handicap_index: profilePlayers.handicapIndex,
 }
 
 export function avatarUrl(id: number, version: string | null, hasPhoto: boolean) {

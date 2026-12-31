@@ -5,8 +5,11 @@ import { useMemo, useState, useTransition } from "react"
 import { Check, Plus, Minus, Users, User, ArrowRight, ArrowLeft, X } from "lucide-react"
 import { createPlayerOffline, createRoundOffline } from "@/lib/offline-actions"
 import type { Player } from "@/lib/types"
-import type { SavedCourse } from "@/lib/course"
+import { DEFAULT_TEE, teesForCourse, type SavedCourse } from "@/lib/course"
+import { courseHandicap, formatCourseHandicap, MAX_COURSE_HANDICAP, MIN_COURSE_HANDICAP } from "@/lib/handicap"
+import { refreshHandicapIndexes } from "@/app/actions/ghin"
 import { CourseStep } from "./course-step"
+import { GhinControl, type GhinState } from "./ghin-control"
 import { playerLabel, shortLabel } from "@/lib/util"
 import { Button, Card, PlayerAvatar } from "./ui"
 
@@ -38,6 +41,42 @@ export function NewRoundWizard({
   const [matches, setMatches] = useState<MatchDraft[]>([])
   const [error, setError] = useState<string | null>(null)
 
+  const [ghinState, setGhinState] = useState<Record<number, GhinState>>(() =>
+    Object.fromEntries(players.map((p) => [p.id, { ghinNumber: p.ghinNumber ?? null, handicapIndex: p.handicapIndex ?? null }])),
+  )
+  // Players whose strokes were nudged by hand keep that value instead of the computed one.
+  const [manualHcp, setManualHcp] = useState<Set<number>>(() => new Set())
+  const [teeName, setTeeName] = useState(DEFAULT_TEE)
+  const tees = teesForCourse(course.id)
+  const tee = tees.find((t) => t.name === teeName) ?? tees[0] ?? null
+
+  function computedHandicap(id: number) {
+    const index = ghinState[id]?.handicapIndex
+    return index == null ? null : courseHandicap(index, tee)
+  }
+
+  function effectiveHandicap(id: number) {
+    const computed = computedHandicap(id)
+    return computed != null && !manualHcp.has(id) ? computed : (handicaps[id] ?? 0)
+  }
+
+  function refreshIndexes(ids: number[]) {
+    const linked = ids.filter((id) => ghinState[id]?.ghinNumber)
+    if (linked.length === 0) return
+    refreshHandicapIndexes(linked)
+      .then((res) => {
+        if (!res.ok) return
+        setGhinState((s) => {
+          const next = { ...s }
+          for (const [id, index] of Object.entries(res.indexes)) {
+            next[Number(id)] = { ...next[Number(id)], handicapIndex: index }
+          }
+          return next
+        })
+      })
+      .catch(() => {})
+  }
+
   // add-new-player inline
   const [newName, setNewName] = useState("")
   const [newLast, setNewLast] = useState("")
@@ -51,6 +90,7 @@ export function NewRoundWizard({
   )
 
   function toggle(id: number, hcp: number) {
+    if (!selected.includes(id)) refreshIndexes([id])
     setSelected((prev) => {
       if (prev.includes(id)) return prev.filter((x) => x !== id)
       setHandicaps((h) => ({ ...h, [id]: h[id] ?? hcp }))
@@ -134,7 +174,7 @@ export function NewRoundWizard({
     start(async () => {
       const res = await createRoundOffline({
         playerIds: selected,
-        handicaps,
+        handicaps: Object.fromEntries(selected.map((id) => [id, effectiveHandicap(id)])),
         matches,
         roster,
         currentPlayerId: currentPlayer.id,
@@ -166,27 +206,53 @@ export function NewRoundWizard({
       </div>
 
       {step === 0 && (
-        <CourseStep courses={courses} selectedId={course.id} onSelect={setCourse} onContinue={() => setStep(1)} />
+        <CourseStep courses={courses} selectedId={course.id} onSelect={setCourse}
+          onContinue={() => {
+            refreshIndexes(selected)
+            setStep(1)
+          }}
+        />
       )}
 
       {step === 1 && (
         <div>
           <h1 className="mb-1 font-display text-3xl tracking-tight sm:text-4xl">Who&apos;s in the group?</h1>
           <p className="mb-6 text-sm text-[var(--color-muted)]">
-            Select existing players or add someone new. Set handicaps.
+            Select players, then add GHIN numbers to calculate strokes from each Handicap Index.
           </p>
+
+          {tees.length > 0 && (
+            <div className="mb-4">
+              <label htmlFor="tee-select" className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--color-muted)]">
+                Tees
+              </label>
+              <select
+                id="tee-select"
+                value={tee?.name}
+                onChange={(e) => setTeeName(e.target.value)}
+                className="h-11 w-full rounded-full bg-[var(--color-surface-2)] px-4 text-sm outline-none focus:ring-2 focus:ring-[var(--color-primary)]"
+              >
+                {tees.map((t) => (
+                  <option key={t.name} value={t.name}>
+                    {`${t.name} · ${t.rating.toFixed(1)} / ${t.slope}`}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
           <Card className="ios-list mb-5 overflow-hidden p-0">
             {roster.map((p) => {
               const on = selected.includes(p.id)
+              const computed = computedHandicap(p.id)
               return (
                 <div
                   key={p.id}
-                  className={`flex items-center gap-3 p-3.5 transition-colors sm:px-5 ${on ? "bg-[var(--color-primary)]/[0.06]" : ""}`}
+                  className={`flex items-start gap-3 p-3.5 transition-colors sm:px-5 ${on ? "bg-[var(--color-primary)]/[0.06]" : ""}`}
                 >
                   <button
                     onClick={() => toggle(p.id, p.handicap)}
-                    className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${
+                    className={`mt-2 flex h-6 w-6 shrink-0 items-center justify-center rounded-full transition-colors ${
                       on
                         ? "bg-[var(--color-primary)] text-[var(--color-primary-foreground)]"
                         : "bg-[var(--color-surface-2)] text-transparent"
@@ -196,13 +262,34 @@ export function NewRoundWizard({
                     <Check className="h-3.5 w-3.5" strokeWidth={3} />
                   </button>
                   <PlayerAvatar player={p} />
-                  <span className="flex-1 truncate font-medium">{playerLabel(p)}</span>
+                  <div className="flex min-w-0 flex-1 flex-col gap-0.5 pt-1">
+                    <span className="truncate font-medium">{playerLabel(p)}</span>
+                    {on && (
+                      <GhinControl
+                        playerId={p.id}
+                        playerName={playerLabel(p)}
+                        value={ghinState[p.id] ?? { ghinNumber: null, handicapIndex: null }}
+                        courseHandicap={computed}
+                        onChange={(next) => {
+                          setGhinState((s) => ({ ...s, [p.id]: next }))
+                          setManualHcp((m) => {
+                            const copy = new Set(m)
+                            copy.delete(p.id)
+                            return copy
+                          })
+                        }}
+                      />
+                    )}
+                  </div>
                   {on && (
-                    <div className="flex items-center gap-2 text-xs font-semibold text-[var(--color-muted)]">
-                      <span>HCP</span>
+                    <div className="flex items-center gap-2 pt-0.5 text-xs font-semibold text-[var(--color-muted)]">
+                      <span>{computed != null && !manualHcp.has(p.id) ? "Auto" : "HCP"}</span>
                       <HandicapStepper
-                        value={handicaps[p.id] ?? 0}
-                        onChange={(v) => setHandicaps((h) => ({ ...h, [p.id]: v }))}
+                        value={effectiveHandicap(p.id)}
+                        onChange={(v) => {
+                          setHandicaps((h) => ({ ...h, [p.id]: v }))
+                          setManualHcp((m) => new Set(m).add(p.id))
+                        }}
                       />
                     </div>
                   )}
@@ -462,8 +549,8 @@ function StepDot({ n, active, done, label }: { n: number; active: boolean; done:
 }
 
 function HandicapStepper({ value, onChange }: { value: number; onChange: (v: number) => void }) {
-  const min = 0
-  const max = 54
+  const min = MIN_COURSE_HANDICAP
+  const max = MAX_COURSE_HANDICAP
   return (
     <div className="flex items-center gap-1 rounded-full border border-[var(--color-border)] bg-[var(--color-background)] p-0.5">
       <button
@@ -475,7 +562,7 @@ function HandicapStepper({ value, onChange }: { value: number; onChange: (v: num
       >
         <Minus className="h-3.5 w-3.5" />
       </button>
-      <span className="w-7 text-center font-display text-base tabular-nums">{value}</span>
+      <span className="w-7 text-center font-display text-base tabular-nums">{formatCourseHandicap(value)}</span>
       <button
         type="button"
         onClick={() => onChange(Math.min(max, value + 1))}

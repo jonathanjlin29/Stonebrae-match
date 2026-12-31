@@ -16,6 +16,7 @@ import {
   relToPar,
   getStrokesGiven,
   matchStrokeMap,
+  matchStrokeCounts,
   backBetOf,
   defaultPressAmount,
   nextUnplayedHole,
@@ -485,7 +486,13 @@ export function RoundScorecard({
                 Tot
               </th>
               <th className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[var(--color-foreground)]">
-                <abbr title="Score vs par" className="no-underline">+/-</abbr>
+                <abbr title="Front 9 score vs par" className="no-underline">F9 +/-</abbr>
+              </th>
+              <th className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[var(--color-foreground)]">
+                <abbr title="Back 9 score vs par" className="no-underline">B9 +/-</abbr>
+              </th>
+              <th className="px-2 py-3 text-center text-xs font-semibold uppercase tracking-wide text-[var(--color-foreground)]">
+                <abbr title="18-hole score vs par" className="no-underline">+/-</abbr>
               </th>
               <th className="px-3 py-3 text-center text-xs font-semibold uppercase tracking-wide">Money</th>
             </tr>
@@ -544,6 +551,11 @@ export function RoundScorecard({
                     )
                   })}
                   <td className="px-2 py-2 text-center font-display text-lg tabular">{playedAny ? tot : "–"}</td>
+                  {[scoreToPar(holes, courseHoles, 0, 8), scoreToPar(holes, courseHoles, 9, 17)].map((diff, i) => (
+                    <td key={i} className={`px-2 py-2 text-center font-display text-base tabular ${toParClass(diff)}`}>
+                      {formatToPar(diff)}
+                    </td>
+                  ))}
                   <td
                     className={`px-2 py-2 text-center font-display text-lg tabular ${toParClass(scoreToPar(holes, courseHoles))}`}
                   >
@@ -639,12 +651,14 @@ export function RoundScorecard({
                     {players.map((p) => {
                       const holes = scores[p.id] ?? Array(18).fill(null)
                       const out = sumRange(holes, 0, 8)
+                      const diff = scoreToPar(holes, courseHoles, 0, 8)
                       return (
                         <div
                           key={p.id}
-                          className="flex items-center justify-center border-b border-[var(--color-border)] bg-[var(--color-surface-2)]/50 px-1 py-1.5 text-sm font-semibold tabular"
+                          className="flex flex-col items-center justify-center gap-0.5 border-b border-[var(--color-border)] bg-[var(--color-surface-2)]/50 px-1 py-1.5 text-sm font-semibold tabular"
                         >
-                          {out ?? "–"}
+                          <span>{out ?? "–"}</span>
+                          <span className={`text-xs leading-none ${toParClass(diff)}`}>{formatToPar(diff)}</span>
                         </div>
                       )
                     })}
@@ -659,12 +673,14 @@ export function RoundScorecard({
                     {players.map((p) => {
                       const holes = scores[p.id] ?? Array(18).fill(null)
                       const inn = sumRange(holes, 9, 17)
+                      const diff = scoreToPar(holes, courseHoles, 9, 17)
                       return (
                         <div
                           key={p.id}
-                          className="flex items-center justify-center border-b border-[var(--color-border)] bg-[var(--color-surface-2)]/50 px-1 py-1.5 text-sm font-semibold tabular"
+                          className="flex flex-col items-center justify-center gap-0.5 border-b border-[var(--color-border)] bg-[var(--color-surface-2)]/50 px-1 py-1.5 text-sm font-semibold tabular"
                         >
-                          {inn ?? "–"}
+                          <span>{inn ?? "–"}</span>
+                          <span className={`text-xs leading-none ${toParClass(diff)}`}>{formatToPar(diff)}</span>
                         </div>
                       )
                     })}
@@ -813,6 +829,13 @@ function MatchCard({
   const teamBName = match.teamB.map((id) => shortLabel(byId[id])).join(" & ")
   const teamAPlayers = match.teamA.map((id) => byId[id]).filter(Boolean)
   const teamBPlayers = match.teamB.map((id) => byId[id]).filter(Boolean)
+  const strokeCounts = matchStrokeCounts(match, players)
+  const strokeReceivers = [...match.teamA, ...match.teamB].filter((id) => (strokeCounts[id] ?? 0) > 0)
+  const strokeSummary = match.straightUp
+    ? "No strokes (straight up)"
+    : strokeReceivers.length === 0
+      ? "No strokes"
+      : `Strokes: ${strokeReceivers.map((id) => `${shortLabel(byId[id])} ${strokeCounts[id]}`).join(", ")}`
 
   const front = computeSegmentStatus(match, scores, players, 0, 8, courseHoles)
   const back = computeSegmentStatus(match, scores, players, 9, 17, courseHoles)
@@ -928,6 +951,9 @@ function MatchCard({
           )}
         </div>
       </div>
+      <p className="mb-1.5 truncate text-[11px] leading-tight text-[var(--color-muted)] tabular sm:mb-3 sm:text-xs">
+        {strokeSummary}
+      </p>
       <div className="grid grid-cols-3 items-start gap-1 sm:gap-1.5">
         <div className="grid content-start gap-1">
           <StatusRow label="Front" value={frontLabel} status={frontStatus} frozen={front.frozen} />
@@ -1648,19 +1674,20 @@ function mergeMatches(server: Match[], local: Match[], removed: RemovedLocally):
   return merged
 }
 
-function scoreToPar(holes: (number | null)[], courseHoles: Hole[]): number | null {
+function scoreToPar(holes: (number | null)[], courseHoles: Hole[], start = 0, end = 17): number | null {
   let diff = 0
   let played = false
-  holes.forEach((v, i) => {
-    if (v == null || !courseHoles[i]) return
+  for (let i = start; i <= end; i++) {
+    const v = holes[i]
+    if (v == null || !courseHoles[i]) continue
     diff += v - courseHoles[i].par
     played = true
-  })
+  }
   return played ? diff : null
 }
 
 function formatToPar(diff: number | null): string {
-  if (diff == null) return "–"
+  if (diff == null) return "N/A"
   if (diff === 0) return "E"
   return diff > 0 ? `+${diff}` : `${diff}`
 }
